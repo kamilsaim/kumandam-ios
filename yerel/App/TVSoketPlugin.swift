@@ -23,6 +23,9 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "tcpAc", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "tcpGonder", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "tcpKapat", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "tlsAc", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "tlsGonder", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "tlsKapat", returnType: CAPPluginReturnPromise),
     ]
 
     private let kuyruk = DispatchQueue(label: "com.kamilsaim.kumandam.tvsoket")
@@ -41,6 +44,8 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
     fileprivate var wsKimlik: [Int: String] = [:]
     fileprivate var wsBekleyen: [String: CAPPluginCall] = [:]
     private var tcpBaglanti: [String: NWConnection] = [:]
+    private var akisOlayi: [String: String] = [:] // id → "tcp" | "tls"
+    private var kimlikOnbellek: (Data, SecIdentity)?
 
     // MARK: HTTP
 
@@ -240,10 +245,11 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func tcpDinle(_ id: String, _ baglanti: NWConnection) {
+        let olay = akisOlayi[id] ?? "tcp"
         baglanti.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] veri, _, bitti, hata in
             guard let self = self else { return }
             if let veri = veri, !veri.isEmpty {
-                self.notifyListeners("tcp", data: ["id": id, "tur": "veri", "veri": veri.base64EncodedString()])
+                self.notifyListeners(olay, data: ["id": id, "tur": "veri", "veri": veri.base64EncodedString()])
             }
             if bitti || hata != nil {
                 self.tcpBitti(id, hata: hata?.localizedDescription)
@@ -253,11 +259,126 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Kuyrukta çağrılır.
+    /// Kuyrukta çağrılır. TCP ve TLS bağlantıları için ortak; olay adı bağlantının türüdür.
     private func tcpBitti(_ id: String, hata: String?) {
         guard let baglanti = tcpBaglanti.removeValue(forKey: id) else { return }
+        let olay = akisOlayi.removeValue(forKey: id) ?? "tcp"
         baglanti.cancel()
-        notifyListeners("tcp", data: ["id": id, "tur": "kapandi", "hata": hata ?? ""])
+        notifyListeners(olay, data: ["id": id, "tur": "kapandi", "hata": hata ?? ""])
+    }
+
+    // MARK: TLS (istemci sertifikalı — Android TV)
+
+    @objc func tlsAc(_ call: CAPPluginCall) {
+        guard let id = call.getString("id"), let host = call.getString("host"), let portNo = call.getInt("port"),
+              let port = NWEndpoint.Port(rawValue: UInt16(clamping: portNo)),
+              let sertifika = Data(base64Encoded: call.getString("sertifika") ?? ""),
+              let pkcs1 = Data(base64Encoded: call.getString("pkcs1") ?? "") else {
+            call.reject("Eksik bilgi")
+            return
+        }
+        kuyruk.async {
+            let kimlik: SecIdentity
+            do {
+                kimlik = try self.istemciKimligi(sertifika: sertifika, pkcs1: pkcs1)
+            } catch {
+                call.reject("İstemci sertifikası hazırlanamadı: \(error.localizedDescription)")
+                return
+            }
+            guard let secKimlik = sec_identity_create(kimlik) else {
+                call.reject("İstemci sertifikası hazırlanamadı")
+                return
+            }
+            let tls = NWProtocolTLS.Options()
+            sec_protocol_options_set_local_identity(tls.securityProtocolOptions, secKimlik)
+            var sunucuSertifika = Data()
+            // TV kendi imzalı sertifika kullanır: kabul et, eşleşme sırrı için sertifikayı sakla
+            sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, guven, tamam in
+                let t = sec_trust_copy_ref(guven).takeRetainedValue()
+                if let zincir = SecTrustCopyCertificateChain(t) as? [SecCertificate], let ilk = zincir.first {
+                    sunucuSertifika = SecCertificateCopyData(ilk) as Data
+                }
+                tamam(true)
+            }, self.kuyruk)
+
+            let baglanti = NWConnection(host: NWEndpoint.Host(host), port: port,
+                                        using: NWParameters(tls: tls, tcp: NWProtocolTCP.Options()))
+            var acildi = false
+            baglanti.stateUpdateHandler = { [weak self] durum in
+                guard let self = self else { return }
+                switch durum {
+                case .ready:
+                    if !acildi {
+                        acildi = true
+                        call.resolve(["sunucuSertifika": sunucuSertifika.base64EncodedString()])
+                        self.tcpDinle(id, baglanti)
+                    }
+                case .failed(let hata), .waiting(let hata):
+                    if acildi {
+                        self.tcpBitti(id, hata: hata.localizedDescription)
+                    } else {
+                        acildi = true
+                        self.tcpBaglanti.removeValue(forKey: id)
+                        self.akisOlayi.removeValue(forKey: id)
+                        baglanti.cancel()
+                        call.reject("TLS bağlantısı kurulamadı: \(hata.localizedDescription)")
+                    }
+                default: break
+                }
+            }
+            self.tcpBaglanti[id] = baglanti
+            self.akisOlayi[id] = "tls"
+            baglanti.start(queue: self.kuyruk)
+        }
+    }
+
+    @objc func tlsGonder(_ call: CAPPluginCall) { tcpGonder(call) }
+    @objc func tlsKapat(_ call: CAPPluginCall) { tcpKapat(call) }
+
+    /// PKCS#1 özel anahtar + DER sertifikadan SecIdentity. iOS kimliği yalnız anahtarlık üzerinden
+    /// kurabildiği için ikisi uygulamanın anahtarlığına eklenir (eskisi silinir). Kuyrukta çağrılır.
+    private func istemciKimligi(sertifika: Data, pkcs1: Data) throws -> SecIdentity {
+        if let (veri, kimlik) = kimlikOnbellek, veri == sertifika { return kimlik }
+        let etiket = "com.kamilsaim.kumandam.istemci"
+        let etiketVeri = Data(etiket.utf8)
+        func hata(_ m: String, _ d: OSStatus = 0) -> NSError {
+            NSError(domain: "TVSoket", code: Int(d), userInfo: [NSLocalizedDescriptionKey: "\(m) (\(d))"])
+        }
+        guard let sert = SecCertificateCreateWithData(nil, sertifika as CFData) else { throw hata("sertifika okunamadı") }
+        var cfHata: Unmanaged<CFError>?
+        guard let anahtar = SecKeyCreateWithData(pkcs1 as CFData, [
+            kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
+            kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+        ] as CFDictionary, &cfHata) else {
+            throw (cfHata?.takeRetainedValue() as Error?) ?? hata("anahtar okunamadı")
+        }
+        SecItemDelete([kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: etiketVeri] as CFDictionary)
+        SecItemDelete([kSecClass as String: kSecClassCertificate, kSecAttrLabel as String: etiket] as CFDictionary)
+        var durum = SecItemAdd([
+            kSecClass as String: kSecClassKey,
+            kSecValueRef as String: anahtar,
+            kSecAttrApplicationTag as String: etiketVeri,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ] as CFDictionary, nil)
+        guard durum == errSecSuccess || durum == errSecDuplicateItem else { throw hata("anahtar eklenemedi", durum) }
+        durum = SecItemAdd([
+            kSecClass as String: kSecClassCertificate,
+            kSecValueRef as String: sert,
+            kSecAttrLabel as String: etiket,
+        ] as CFDictionary, nil)
+        guard durum == errSecSuccess || durum == errSecDuplicateItem else { throw hata("sertifika eklenemedi", durum) }
+        var sonuc: CFTypeRef?
+        durum = SecItemCopyMatching([
+            kSecClass as String: kSecClassIdentity,
+            kSecAttrLabel as String: etiket,
+            kSecReturnRef as String: true,
+        ] as CFDictionary, &sonuc)
+        guard durum == errSecSuccess, let s = sonuc, CFGetTypeID(s) == SecIdentityGetTypeID() else {
+            throw hata("kimlik bulunamadı", durum)
+        }
+        let kimlik = s as! SecIdentity
+        kimlikOnbellek = (sertifika, kimlik)
+        return kimlik
     }
 
     @objc func tcpGonder(_ call: CAPPluginCall) {

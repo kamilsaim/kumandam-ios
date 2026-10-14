@@ -14,7 +14,7 @@ if [ ! -f www/index.html ]; then
   rm -rf www
   git clone --depth 1 https://github.com/kamilsaim/kumandam.git www
 fi
-rm -rf www/.git www/test www/package.json www/.gitignore www/.gitattributes
+rm -rf www/.git www/test www/deneme www/package.json www/.gitignore www/.gitattributes www/README.md
 [ -f www/js/uygulama.js ] || uyari "www/js/uygulama.js yok"
 
 echo "==> 2/7 Paketler kuruluyor (npm install)"
