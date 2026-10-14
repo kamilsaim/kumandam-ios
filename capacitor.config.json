@@ -1,0 +1,10 @@
+{
+  "appId": "com.kamilsaim.kumandam",
+  "appName": "Kumandam",
+  "webDir": "www",
+  "ios": {
+    "backgroundColor": "#0B0F17",
+    "contentInset": "never",
+    "scrollEnabled": false
+  }
+}

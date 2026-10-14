@@ -1,0 +1,93 @@
+# Kumandam iOS — bulut Mac'te derle, imzala, TestFlight'a yükle.
+# Çalıştırma: GitHub > Actions > "iOS - TestFlight" > Run workflow.
+# Arayüz github.com/kamilsaim/kumandam'ın seçilen dalından www/ içine gömülür.
+# Gerekli Secrets (Settings > Secrets and variables > Actions):
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64   (App Store Connect API anahtarı)
+#   DIST_CERT_P12_BASE64, DIST_CERT_PASSWORD       (Apple Distribution sertifikası)
+name: iOS - TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      surum:
+        description: "App Store'da görünen sürüm (örn. 1.0)"
+        required: true
+        default: "1.0"
+      arayuz:
+        description: "kumandam reposunun dalı/etiketi"
+        required: true
+        default: "main"
+
+jobs:
+  derle:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Arayüzü çek (kamilsaim/kumandam)
+        uses: actions/checkout@v4
+        with:
+          repository: kamilsaim/kumandam
+          ref: ${{ inputs.arayuz }}
+          path: www
+
+      - name: Xcode seç (en yeni kararlı)
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Arayüz testleri
+        working-directory: www
+        run: npm test
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+
+      - name: iOS projesini üret (kurulum.sh)
+        run: bash kurulum.sh
+        env:
+          CI: "true"
+
+      - name: Sürüm ve derleme numarası
+        # Derleme numarası her yüklemede büyümeli: çalıştırma no x 10 + deneme no
+        run: |
+          PLIST=ios/App/App/Info.plist
+          DERLEME=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))
+          plutil -replace CFBundleShortVersionString -string "$SURUM" "$PLIST"
+          plutil -replace CFBundleVersion -string "$DERLEME" "$PLIST"
+          echo "Sürüm $SURUM, derleme $DERLEME"
+        env:
+          SURUM: ${{ inputs.surum }}
+
+      - name: Dağıtım sertifikasını yerleştir
+        run: echo "$DIST_CERT_P12_BASE64" | base64 --decode > dagitim.p12
+        env:
+          DIST_CERT_P12_BASE64: ${{ secrets.DIST_CERT_P12_BASE64 }}
+
+      - name: Derle, imzala, TestFlight'a yükle
+        run: bundle exec fastlane ios testflight_yukle
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
+
+      - name: Hata olursa derleme kayıtlarını sakla
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: derleme-kayitlari
+          path: ~/Library/Logs/gym
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Sertifikayı sil
+        if: always()
+        run: rm -f dagitim.p12
