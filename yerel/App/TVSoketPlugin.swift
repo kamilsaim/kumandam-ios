@@ -26,6 +26,7 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "tlsAc", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "tlsGonder", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "tlsKapat", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "udpGonder", returnType: CAPPluginReturnPromise),
     ]
 
     private let kuyruk = DispatchQueue(label: "com.kamilsaim.kumandam.tvsoket")
@@ -101,6 +102,48 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         baglanti.start(queue: kuyruk)
         kuyruk.asyncAfter(deadline: .now() + zamanAsimi) { sonuc(false) }
+    }
+
+    // MARK: UDP (Wake-on-LAN sihirli paketi)
+    // Yayın adresine gönderim iOS'ta Apple'ın multicast iznini ister; izin yoksa sendto hata verir
+    // ve JS tarafı TV'nin kendi IP'sine doğrudan gönderdiği paketle yetinir.
+
+    @objc func udpGonder(_ call: CAPPluginCall) {
+        guard let host = call.getString("host"), let portNo = call.getInt("port"),
+              let b64 = call.getString("veri"), let veri = Data(base64Encoded: b64) else {
+            call.reject("Eksik bilgi")
+            return
+        }
+        kuyruk.async {
+            let soket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+            guard soket >= 0 else {
+                call.reject("UDP soketi açılamadı")
+                return
+            }
+            defer { close(soket) }
+            var evet: Int32 = 1
+            setsockopt(soket, SOL_SOCKET, SO_BROADCAST, &evet, socklen_t(MemoryLayout<Int32>.size))
+            var adres = sockaddr_in()
+            adres.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            adres.sin_family = sa_family_t(AF_INET)
+            adres.sin_port = UInt16(clamping: portNo).bigEndian
+            guard inet_pton(AF_INET, host, &adres.sin_addr) == 1 else {
+                call.reject("Geçersiz adres")
+                return
+            }
+            let giden = veri.withUnsafeBytes { tampon -> Int in
+                withUnsafePointer(to: &adres) { p in
+                    p.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        sendto(soket, tampon.baseAddress, veri.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
+                }
+            }
+            if giden < 0 {
+                call.reject("UDP gönderilemedi (errno \(errno))")
+            } else {
+                call.resolve()
+            }
+        }
     }
 
     // MARK: Yerel IP (Wi-Fi, en0)
