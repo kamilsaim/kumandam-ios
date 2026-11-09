@@ -96,7 +96,15 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
         baglanti.stateUpdateHandler = { durum in
             switch durum {
             case .ready: sonuc(true)
-            case .failed, .waiting: sonuc(false)
+            case .waiting:
+                // İzin sorusu açıkken bağlantı bekleyebilir; hemen iptal etme.
+                if baglanti.currentPath?.unsatisfiedReason == .localNetworkDenied {
+                    guard !bitti else { return }
+                    bitti = true
+                    baglanti.cancel()
+                    call.reject("YEREL_AG_IZNI: iPhone Ayarlar > Gizlilik ve Güvenlik > Yerel Ağ bölümünde Kumandam iznini açıp tekrar arayın.")
+                }
+            case .failed: sonuc(false)
             default: break
             }
         }
