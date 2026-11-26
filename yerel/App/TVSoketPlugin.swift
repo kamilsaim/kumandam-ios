@@ -163,12 +163,19 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
             var p: UnsafeMutablePointer<ifaddrs>? = ilk
             while let a = p {
                 let arayuz = a.pointee
-                if arayuz.ifa_addr.pointee.sa_family == UInt8(AF_INET), String(cString: arayuz.ifa_name) == "en0" {
-                    var ad = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                    getnameinfo(arayuz.ifa_addr, socklen_t(arayuz.ifa_addr.pointee.sa_len),
-                                &ad, socklen_t(ad.count), nil, 0, NI_NUMERICHOST)
-                    ip = String(cString: ad)
-                    break
+                let aktif = (Int32(arayuz.ifa_flags) & IFF_UP) != 0
+                if aktif, let addr = arayuz.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) {
+                    let arayuzAdi = String(cString: arayuz.ifa_name)
+                    if arayuzAdi == "en0" || (ip == nil && arayuzAdi.hasPrefix("en")) {
+                        var ad = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                        getnameinfo(addr, socklen_t(addr.pointee.sa_len),
+                                    &ad, socklen_t(ad.count), nil, 0, NI_NUMERICHOST)
+                        let bulunan = String(cString: ad)
+                        if !bulunan.isEmpty {
+                            ip = bulunan
+                            if arayuzAdi == "en0" { break }
+                        }
+                    }
                 }
                 p = arayuz.ifa_next
             }
@@ -268,6 +275,13 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let baglanti = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
         var acildi = false
+        let reddet: (String) -> Void = { [weak self] mesaj in
+            guard let self = self, !acildi else { return }
+            acildi = true
+            self.tcpBaglanti.removeValue(forKey: id)
+            baglanti.cancel()
+            call.reject(mesaj)
+        }
         baglanti.stateUpdateHandler = { [weak self] durum in
             guard let self = self else { return }
             switch durum {
@@ -277,14 +291,17 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
                     call.resolve()
                     self.tcpDinle(id, baglanti)
                 }
-            case .failed(let hata), .waiting(let hata):
+            case .waiting(let hata):
+                if acildi {
+                    self.tcpBitti(id, hata: hata.localizedDescription)
+                } else if baglanti.currentPath?.unsatisfiedReason == .localNetworkDenied {
+                    reddet("YEREL_AG_IZNI: iPhone Ayarlar > Gizlilik ve Güvenlik > Yerel Ağ bölümünde Kumandam iznini açıp tekrar arayın.")
+                }
+            case .failed(let hata):
                 if acildi {
                     self.tcpBitti(id, hata: hata.localizedDescription)
                 } else {
-                    acildi = true // tek sefer reddet
-                    self.tcpBaglanti.removeValue(forKey: id)
-                    baglanti.cancel()
-                    call.reject(hata.localizedDescription)
+                    reddet(hata.localizedDescription)
                 }
             default: break
             }
@@ -292,6 +309,9 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
         kuyruk.async {
             self.tcpBaglanti[id] = baglanti
             baglanti.start(queue: self.kuyruk)
+            self.kuyruk.asyncAfter(deadline: .now() + 10) {
+                reddet("TCP bağlantısı zaman aşımına uğradı")
+            }
         }
     }
 
@@ -355,6 +375,14 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
             let baglanti = NWConnection(host: NWEndpoint.Host(host), port: port,
                                         using: NWParameters(tls: tls, tcp: NWProtocolTCP.Options()))
             var acildi = false
+            let reddet: (String) -> Void = { [weak self] mesaj in
+                guard let self = self, !acildi else { return }
+                acildi = true
+                self.tcpBaglanti.removeValue(forKey: id)
+                self.akisOlayi.removeValue(forKey: id)
+                baglanti.cancel()
+                call.reject(mesaj)
+            }
             baglanti.stateUpdateHandler = { [weak self] durum in
                 guard let self = self else { return }
                 switch durum {
@@ -364,15 +392,17 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
                         call.resolve(["sunucuSertifika": sunucuSertifika.base64EncodedString()])
                         self.tcpDinle(id, baglanti)
                     }
-                case .failed(let hata), .waiting(let hata):
+                case .waiting(let hata):
+                    if acildi {
+                        self.tcpBitti(id, hata: hata.localizedDescription)
+                    } else if baglanti.currentPath?.unsatisfiedReason == .localNetworkDenied {
+                        reddet("YEREL_AG_IZNI: iPhone Ayarlar > Gizlilik ve Güvenlik > Yerel Ağ bölümünde Kumandam iznini açıp tekrar arayın.")
+                    }
+                case .failed(let hata):
                     if acildi {
                         self.tcpBitti(id, hata: hata.localizedDescription)
                     } else {
-                        acildi = true
-                        self.tcpBaglanti.removeValue(forKey: id)
-                        self.akisOlayi.removeValue(forKey: id)
-                        baglanti.cancel()
-                        call.reject("TLS bağlantısı kurulamadı: \(hata.localizedDescription)")
+                        reddet("TLS bağlantısı kurulamadı: \(hata.localizedDescription)")
                     }
                 default: break
                 }
@@ -380,6 +410,9 @@ public class TVSoketPlugin: CAPPlugin, CAPBridgedPlugin {
             self.tcpBaglanti[id] = baglanti
             self.akisOlayi[id] = "tls"
             baglanti.start(queue: self.kuyruk)
+            self.kuyruk.asyncAfter(deadline: .now() + 10) {
+                reddet("TLS bağlantısı zaman aşımına uğradı")
+            }
         }
     }
 
