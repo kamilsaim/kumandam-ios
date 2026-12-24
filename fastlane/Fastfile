@@ -1,6 +1,7 @@
 # Kumandam iOS — bulut derlemesi (GitHub Actions çağırır, elle çalıştırılmaz).
 # Akış: API anahtarı → sertifikayı geçici anahtarlığa al → App ID yoksa oluştur
-#       → App Store profilini indir/oluştur → App hedefini elle imzaya çevir → arşivle → TestFlight.
+#       → App Store profilini indir/oluştur → hedefi elle imzaya çevir → arşivle → TestFlight.
+# Kumandam.xcodeproj'u iş akışı XcodeGen ile üretir (project.yml).
 default_platform(:ios)
 
 PAKET = "com.kamilsaim.kumandam"
@@ -33,10 +34,10 @@ platform :ios do
     get_provisioning_profile(app_identifier: PAKET)
     profil = lane_context[SharedValues::SIGH_NAME]
 
-    proje = "ios/App/App.xcodeproj"
+    proje = "Kumandam.xcodeproj"
     update_code_signing_settings(
       path: proje,
-      targets: ["App"],
+      targets: ["Kumandam"],
       build_configurations: ["Release"],
       use_automatic_signing: false,
       team_id: TAKIM,
@@ -44,13 +45,9 @@ platform :ios do
       profile_name: profil
     )
 
-    # Capacitor 8 SPM ile sadece .xcodeproj üretir; eski CocoaPods düzeninde .xcworkspace olur
-    calisma_alani = "ios/App/App.xcworkspace"
-    kaynak = File.exist?(File.join("..", calisma_alani)) ? { workspace: calisma_alani } : { project: proje }
-
     build_app(
-      **kaynak,
-      scheme: "App",
+      project: proje,
+      scheme: "Kumandam",
       configuration: "Release",
       export_method: "app-store",
       export_options: { provisioningProfiles: { PAKET => profil } },

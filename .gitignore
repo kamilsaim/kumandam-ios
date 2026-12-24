@@ -1,7 +1,8 @@
-node_modules/
-ios/
+*.xcodeproj/
+Kumandam/Info.plist
 build/
-www/
+eski-web/
+.DS_Store
 *.p12
 *.p8
 *.cer

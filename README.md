@@ -1,37 +1,18 @@
-# Kumandam iOS kabuğu
+# Kumandam — iOS (yerel)
 
-Kumandam'ın iPhone uygulaması (**Kumandam TV**). Capacitor kabuğu; arayüz derleme sırasında
-[kamilsaim/kumandam](https://github.com/kamilsaim/kumandam) reposundan `www/` içine gömülür.
+Telefonu televizyon kumandasına çevirir. Swift + SwiftUI (iOS 16+). Android sürümü: `kumandam-android` (aynı özellikler, aynı eşleşme kodu biçimi).
 
-| | |
-|---|---|
-| Paket kimliği | `com.kamilsaim.kumandam` |
-| App Store adı | Kumandam TV (ana ekranda: Kumandam) |
-| Takım | `NBTXFU47EV` |
+- `Kumandam/Cekirdek` şifreleme, protokol tabloları, keşif, kayıtlar
+- `Kumandam/TV` ağ katmanı ve TV aileleri: Samsung H/J, Tizen, 2010–13; Android TV; LG webOS; Roku
+- `Kumandam/Ekran` arayüz
+- `KumandamTest` birim testler ve `deneme/sahte-tv.mjs`'ye karşı uçtan uca deneme
 
-## TestFlight'a derleme
+## Derleme (bulut Mac)
 
-GitHub → Actions → **iOS - TestFlight** → Run workflow:
-- `surum`: App Store'da görünen sürüm (örn. `1.0`)
-- `arayuz`: `kumandam` reposunun dalı/etiketi (varsayılan `main`)
+    gh workflow run ios-testflight.yml -R kamilsaim/kumandam-ios -f surum=2.0
+    gh workflow run ios-testflight.yml -R kamilsaim/kumandam-ios -f yukle=false   # yalnız deneme
 
-İş akışı: arayüzü çek → `npm test` → `kurulum.sh` → sürüm/derleme numarası → imzala → TestFlight.
-Derleme numarası `çalıştırma no × 10 + deneme no`. Süre yaklaşık 4 dakika.
+Xcode projesi `project.yml`'den üretilir (`xcodegen generate`). Eski Capacitor sürümü: `capacitor-son` etiketi.
 
-Secret'lar (Settings → Secrets and variables → Actions): `ASC_KEY_ID`, `ASC_ISSUER_ID`,
-`ASC_KEY_P8_BASE64`, `DIST_CERT_P12_BASE64`, `DIST_CERT_PASSWORD`.
-Değerleri PowerShell borusuyla verme (sona satır sonu ekler, base64 bozulur); Bash'te
-`gh secret set AD --body "..."` ya da `base64 -w0 dosya | gh secret set AD`.
-
-## Yerel kod
-
-- `yerel/App/TVSoketPlugin.swift` — TV'ye tek kapı: HTTP, WebSocket (yerel ağda TV'nin kendi imzalı
-  sertifikasını kabul eder), TCP, port yoklama, yerel IP. JS tarafı: `kumandam/js/tasima.js`.
-- `yerel/App/MainViewController.swift` — eklentiyi kaydeder.
-- `yerel/hedef-ekle.rb` — Swift dosyalarını Xcode projesine ekler (`kurulum.sh` çağırır).
-
-## kurulum.sh
-
-Mac'te ya da bulutta (`CI=true`): `www/` yoksa arayüzü klonlar, `npm install`, `npx cap add ios`,
-ikon/açılış ekranı (`resources/`), Info.plist (yerel ağ izni, `NSAllowsLocalNetworking`, yalnız
-iPhone, dikey), `cap sync`, eklentiyi bağlar.
+## Lisans notları
+Samsung H/J kriptosu McKael/smartcrypto (MIT), LG akışı hobbyquaker/lgtv2 (MIT), Android TV akışı tronikos/androidtvremote2 (Apache-2.0).

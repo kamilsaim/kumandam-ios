@@ -1,22 +1,20 @@
-# Kumandam iOS — bulut Mac'te derle, imzala, TestFlight'a yükle.
-# Çalıştırma: GitHub > Actions > "iOS - TestFlight" > Run workflow.
-# Arayüz github.com/kamilsaim/kumandam'ın seçilen dalından www/ içine gömülür.
-# Gerekli Secrets (Settings > Secrets and variables > Actions):
-#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64   (App Store Connect API anahtarı)
-#   DIST_CERT_P12_BASE64, DIST_CERT_PASSWORD       (Apple Distribution sertifikası)
+# Kumandam iOS (yerel SwiftUI) — bulut Mac'te dene, derle, imzala, TestFlight'a yükle.
+# YALNIZ ELLE:  gh workflow run ios-testflight.yml -R kamilsaim/kumandam-ios -f surum=2.0
+#   Yalnız deneme (yükleme yok): -f yukle=false   Ekran görüntüleri çalışmanın "ekran" dosyasında.
+# Gizli ayarlar: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64, DIST_CERT_P12_BASE64, DIST_CERT_PASSWORD
 name: iOS - TestFlight
 
 on:
   workflow_dispatch:
     inputs:
       surum:
-        description: "App Store'da görünen sürüm (örn. 1.0)"
+        description: "App Store'da görünen sürüm"
         required: true
-        default: "1.0"
-      arayuz:
-        description: "kumandam reposunun dalı/etiketi"
-        required: true
-        default: "main"
+        default: "2.0"
+      yukle:
+        description: "TestFlight'a yükle"
+        type: boolean
+        default: true
 
 jobs:
   derle:
@@ -25,53 +23,70 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Arayüzü çek (kamilsaim/kumandam)
-        uses: actions/checkout@v4
-        with:
-          repository: kamilsaim/kumandam
-          ref: ${{ inputs.arayuz }}
-          path: www
-
       - name: Xcode seç (en yeni kararlı)
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Arayüz testleri
-        working-directory: www
-        run: npm test
-
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: "3.3"
-          bundler-cache: true
-
-      - name: iOS projesini üret (kurulum.sh)
-        run: bash kurulum.sh
-        env:
-          CI: "true"
+      - name: Xcode projesini üret (XcodeGen)
+        run: |
+          brew install xcodegen
+          xcodegen generate
 
       - name: Sürüm ve derleme numarası
         # Derleme numarası her yüklemede büyümeli: çalıştırma no x 10 + deneme no
         run: |
-          PLIST=ios/App/App/Info.plist
           DERLEME=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))
-          plutil -replace CFBundleShortVersionString -string "$SURUM" "$PLIST"
-          plutil -replace CFBundleVersion -string "$DERLEME" "$PLIST"
+          plutil -replace CFBundleShortVersionString -string "$SURUM" Kumandam/Info.plist
+          plutil -replace CFBundleVersion -string "$DERLEME" Kumandam/Info.plist
           echo "Sürüm $SURUM, derleme $DERLEME"
         env:
           SURUM: ${{ inputs.surum }}
 
+      - name: Sahte TV'nin şifreleme kodu (eski web sürümü)
+        uses: actions/checkout@v4
+        with:
+          repository: kamilsaim/kumandam
+          path: eski-web
+
+      - name: Simülatörde dene (birim testler + sahte TV'ler)
+        run: |
+          export BAG=0.0.0.0 TV_ADRES=$(ipconfig getifaddr en0)
+          for t in hj atv lg roku; do node deneme/sahte-tv.mjs $t > /tmp/tv-$t.log 2>&1 & done
+          sleep 1; node deneme/sahte-tv.mjs tizen > /tmp/tv-tizen.log 2>&1 &
+          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in r for d in l if d['name'].startswith('iPhone')][-1])")
+          set -o pipefail
+          SONUC=0
+          xcodebuild test -project Kumandam.xcodeproj -scheme Kumandam -destination "id=$SIM" -derivedDataPath build/dd COMPILER_INDEX_STORE_ENABLE=NO > /tmp/test.log 2>&1 || SONUC=$?
+          grep -E "error:|warning: .*Kumandam|Test Case .*(passed|failed|skipped)|\*\* TEST" /tmp/test.log | sort -u | head -80
+          for t in hj atv lg roku tizen; do echo "== $t"; tail -8 /tmp/tv-$t.log | cut -c1-200; done
+          exit $SONUC
+
+      - name: Ekran görüntülerini sakla
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ekran
+          path: |
+            /tmp/kumandam-ekran
+            /tmp/test.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: ruby/setup-ruby@v1
+        if: inputs.yukle
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+
       - name: Dağıtım sertifikasını yerleştir
+        if: inputs.yukle
         run: echo "$DIST_CERT_P12_BASE64" | base64 --decode > dagitim.p12
         env:
           DIST_CERT_P12_BASE64: ${{ secrets.DIST_CERT_P12_BASE64 }}
 
       - name: Derle, imzala, TestFlight'a yükle
+        if: inputs.yukle
         run: bundle exec fastlane ios testflight_yukle
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -80,7 +95,7 @@ jobs:
           DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
 
       - name: Hata olursa derleme kayıtlarını sakla
-        if: failure()
+        if: failure() && inputs.yukle
         uses: actions/upload-artifact@v4
         with:
           name: derleme-kayitlari
