@@ -54,11 +54,19 @@ jobs:
           export BAG=0.0.0.0 TV_ADRES=$(ipconfig getifaddr en0)
           for t in hj atv lg roku; do node deneme/sahte-tv.mjs $t > /tmp/tv-$t.log 2>&1 & done
           sleep 1; node deneme/sahte-tv.mjs tizen > /tmp/tv-tizen.log 2>&1 &
+          sleep 2
+          # Uygulama sahte TV'ye makinenin ağ adresinden ulaşır; güvenlik duvarı node'u kesiyorsa bu geçici makinede izin ver
+          FW=/usr/libexec/ApplicationFirewall/socketfilterfw
+          ulas() { curl -s -m 5 -o /dev/null -w "yoklama %{http_code} %{time_total} sn\n" "http://$TV_ADRES:8001/durum"; }
+          echo "TV_ADRES=$TV_ADRES"; $FW --getglobalstate || true
+          if ! ulas; then
+            N=$(node -p 'process.execPath'); sudo $FW --add "$N"; sudo $FW --unblockapp "$N"; ulas
+          fi
           SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in r for d in l if d['name'].startswith('iPhone')][-1])")
           set -o pipefail
           SONUC=0
-          xcodebuild test -project Kumandam.xcodeproj -scheme Kumandam -destination "id=$SIM" -derivedDataPath build/dd COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual > /tmp/test.log 2>&1 || SONUC=$?
-          grep -E "error:|warning: .*Kumandam|Test Case .*(passed|failed|skipped)|\*\* TEST" /tmp/test.log | sort -u | head -80
+          TEST_RUNNER_SAHTE_TV_SART=1 xcodebuild test -project Kumandam.xcodeproj -scheme Kumandam -destination "id=$SIM" -derivedDataPath build/dd COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual > /tmp/test.log 2>&1 || SONUC=$?
+          grep -E "error:|SAHTE-TV|warning: .*Kumandam|Test Case .*(passed|failed|skipped)|\*\* TEST" /tmp/test.log | sort -u | head -80
           for t in hj atv lg roku tizen; do echo "== $t"; tail -8 /tmp/tv-$t.log | cut -c1-200; done
           exit $SONUC
 

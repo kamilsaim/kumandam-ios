@@ -11,7 +11,16 @@ final class SahteTvTest: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         ip = m.ag.yerelIp() ?? ""
-        guard (try? await m.ag.http("GET", "http://\(ip):8001/durum")) != nil else { throw XCTSkip("sahte TV yok") }
+        let basla = Date()
+        while Date().timeIntervalSince(basla) < 60 {
+            if (try? await m.ag.http("GET", "http://\(ip):8001/durum", sure: 10)) != nil {
+                print("SAHTE-TV ulaşıldı: \(Int(Date().timeIntervalSince(basla))) sn, tarama sürüyor: \(m.taraniyor)"); return
+            }
+            print("SAHTE-TV cevap yok: \(Int(Date().timeIntervalSince(basla))) sn, tarama sürüyor: \(m.taraniyor)")
+        }
+        // Bulutta sahte TV şart: atlanan deneme yeşil görünmesin
+        if ProcessInfo.processInfo.environment["SAHTE_TV_SART"] != nil { throw KumandaHatasi("sahte TV'ye ulaşılamadı: \(ip)") }
+        throw XCTSkip("sahte TV yok")
     }
 
     private func bekle(_ ne: String, _ sn: Double = 15, _ kosul: () async -> Bool) async throws {
