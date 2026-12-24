@@ -57,7 +57,7 @@ jobs:
           SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in r for d in l if d['name'].startswith('iPhone')][-1])")
           set -o pipefail
           SONUC=0
-          xcodebuild test -project Kumandam.xcodeproj -scheme Kumandam -destination "id=$SIM" -derivedDataPath build/dd COMPILER_INDEX_STORE_ENABLE=NO > /tmp/test.log 2>&1 || SONUC=$?
+          xcodebuild test -project Kumandam.xcodeproj -scheme Kumandam -destination "id=$SIM" -derivedDataPath build/dd COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual > /tmp/test.log 2>&1 || SONUC=$?
           grep -E "error:|warning: .*Kumandam|Test Case .*(passed|failed|skipped)|\*\* TEST" /tmp/test.log | sort -u | head -80
           for t in hj atv lg roku tizen; do echo "== $t"; tail -8 /tmp/tv-$t.log | cut -c1-200; done
           exit $SONUC

@@ -15,7 +15,7 @@ final class Kanal<T>: @unchecked Sendable {
     private let kilit = NSLock()
     private var kapali = false
 
-    fileprivate init() { (gelen, akis) = AsyncStream.makeStream(of: T.self) }
+    fileprivate init() { let a = AsyncStream.makeStream(of: T.self); gelen = a.stream; akis = a.continuation }
 
     @discardableResult func gonder(_ m: T) -> Bool {
         kilit.lock(); let k = kapali; kilit.unlock()

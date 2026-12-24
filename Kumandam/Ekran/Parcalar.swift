@@ -44,7 +44,7 @@ struct BasTut: UIViewRepresentable {
         var is_: () -> Void = {}
         var basili: (Bool) -> Void = { _ in }
         var tekrar = false
-        private var saat: Timer?
+        private var saat: Task<Void, Never>?
 
         init() {
             super.init(frame: .zero)
@@ -65,12 +65,13 @@ struct BasTut: UIViewRepresentable {
         @objc private func bas() {
             basili(true); is_()
             guard tekrar else { return }
-            saat = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
-                self?.is_()
-                self?.saat = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in self?.is_() }
+            saat?.cancel()
+            saat = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                while !Task.isCancelled, let self { self.is_(); try? await Task.sleep(nanoseconds: 150_000_000) }
             }
         }
-        @objc private func birak() { saat?.invalidate(); saat = nil; basili(false) }
+        @objc private func birak() { saat?.cancel(); saat = nil; basili(false) }
     }
 }
 

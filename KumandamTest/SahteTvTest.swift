@@ -37,7 +37,7 @@ final class SahteTvTest: XCTestCase {
         m.koduGir("0000")
         try await bekle("yanlış PIN uyarısı") { m.eslesmeHatasi.hasPrefix("PIN yanlış") }
         try await dur(); goruntu("2-pin")
-        let pin = try XCTUnwrap(await hj()["pin"] as? String)
+        let d = await hj(), pin = try XCTUnwrap(d["pin"] as? String)
         m.koduGir(pin)
         try await bekle("bağlantı") { m.durum == .bagli && m.ekran == .kumanda }
         for t in [Tus.yukari, .ok, .sesArtir] { XCTAssertTrue(m.tus(t)) }

@@ -81,10 +81,10 @@ enum EslesmePaylas {
         guard let v = Data(base64Encoded: s), let o = jsonOku(String(decoding: v, as: UTF8.self)),
               o["v"] as? Int == 1, let ip = o["ip"] as? String, Kesif.yerelAgMi(ip),
               let k = o["k"] as? String, k.count == 32, k.hexBayt != nil,
-              let oturum = (o["o"] as? String) ?? (o["o"] as? Int).map(String.init), let n = Int(oturum), n >= 0 else { return nil }
-        func metin(_ a: String, _ n: Int) -> String { String((o[a] as? String ?? "").prefix(n)) }
-        let ad = metin("ad", 40)
-        return (Televizyon(ip: ip, nesil: .sifreli, ad: ad.isEmpty ? "Samsung TV" : ad, model: metin("m", 40), duid: metin("id", 100)),
+              let oturum = (o["o"] as? String) ?? (o["o"] as? Int).map { String($0) }, let n = Int(oturum), n >= 0 else { return nil }
+        func alan(_ a: String, _ n: Int) -> String { String((o[a] as? String ?? "").prefix(n)) }
+        let ad = alan("ad", 40)
+        return (Televizyon(ip: ip, nesil: .sifreli, ad: ad.isEmpty ? "Samsung TV" : ad, model: alan("m", 40), duid: alan("id", 100)),
                 ["anahtar": k.lowercased(), "oturum": oturum])
     }
 }

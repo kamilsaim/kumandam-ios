@@ -148,9 +148,10 @@ final class KumandaModel: ObservableObject {
                 if Task.isCancelled { return }
                 taraniyor = false
                 kaydet("Elle IP \(ip) tanınmadı, açık portlar: \(t.portlar)")
-                taramaMesaji = t.portlar.isEmpty ? "\(ip) adresine ulaşılamadı. Televizyon açık mı, adres doğru mu?"
-                    : "\(ip) adresinde desteklenen bir televizyon yok. Açık portlar: " + t.portlar.map(String.init).joined(separator: ", ")
-                        + (t.marka.isEmpty ? "" : " (olası: \(t.marka.joined(separator: ", ")))") + ". \"Sorun bildir\" ile gönderirsen destek eklenebilir."
+                if t.portlar.isEmpty { taramaMesaji = "\(ip) adresine ulaşılamadı. Televizyon açık mı, adres doğru mu?"; return }
+                let portlar = t.portlar.map { String($0) }.joined(separator: ", "), marka = t.marka.joined(separator: ", ")
+                let olasi = marka.isEmpty ? "" : " (olası: \(marka))"
+                taramaMesaji = "\(ip) adresinde desteklenen bir televizyon yok. Açık portlar: \(portlar)\(olasi). \"Sorun bildir\" ile gönderirsen destek eklenebilir."
             } catch { if !Task.isCancelled { taraniyor = false; taramaMesaji = mesaj(error) } }
         }
     }
@@ -222,7 +223,7 @@ final class KumandaModel: ObservableObject {
                         return
                     }
                     if deneme == 4 {
-                        bildir(error as? KumandaHatasi == .yerelAgIzni ? m
+                        bildir((error as? KumandaHatasi) == KumandaHatasi.yerelAgIzni ? m
                                : Uyandir.macBayt(t.mac) != nil ? "Televizyona ulaşılamadı. Kapalıysa güç tuşuyla açmayı dene." : "Televizyona ulaşılamadı. Açık mı?")
                     }
                 }
@@ -356,9 +357,11 @@ final class KumandaModel: ObservableObject {
     }
 
     func rapor() -> String {
-        (["Kumandam \(Self.surum) — sorun kaydı", "Telefon: \(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion)",
-          tv.map { "TV: \($0.ad) · \($0.model) · tür \($0.nesil.rawValue) · \($0.ip)" } ?? "TV: seçilmedi",
-          "Durum: \(durum.rawValue) · kayıtlı TV: \(kayitli.count)", "", "Ne oldu? (buraya yaz)", "", "--- Son olaylar ---"] + gunluk).joined(separator: "\n")
+        let t = tv.map { "TV: \($0.ad) · \($0.model) · tür \($0.nesil.rawValue) · \($0.ip)" } ?? "TV: seçilmedi"
+        let bas: [String] = ["Kumandam \(Self.surum) — sorun kaydı", "Telefon: \(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion)",
+          t,
+          "Durum: \(durum.rawValue) · kayıtlı TV: \(kayitli.count)", "", "Ne oldu? (buraya yaz)", "", "--- Son olaylar ---"]
+        return (bas + gunluk).joined(separator: "\n")
     }
 
     // MARK: Ön / arka plan

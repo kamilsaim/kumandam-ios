@@ -20,8 +20,12 @@ final class SifreliAdaptor: Adaptor {
 
     private func adres(_ adim: Int) -> String { "http://\(ip):8080/ws/pairing?step=\(adim)&app_id=\(Self.uyg)&device_id=\(cihazKimlik)" }
 
-    private func istek(_ yontem: String, _ url: String, _ govde: Json? = nil) async throws -> Yanit {
-        let y = try await ag.http(yontem, url, govde: govde.map { jsonYaz(["auth_Data": $0.merging(["auth_type": "SPC"]) { a, _ in a }]) })
+    private func istek(_ yontem: String, _ url: String, _ alanlar: [(String, String)]? = nil) async throws -> Yanit {
+        // Eski TV'nin okuyucusu bilinmiyor: alan sırası denenmiş sürümle aynı kalsın diye gövde elle kurulur (değerler hex/rakam)
+        let govde = alanlar.map { a in
+            #"{"auth_Data":{"auth_type":"SPC""# + a.map { #","\#($0.0)":"\#($0.1.filter { $0.isLetter || $0.isNumber || $0 == "-" })""# }.joined() + "}}"
+        }
+        let y = try await ag.http(yontem, url, govde: govde)
         if !y.tamam { throw KumandaHatasi("Televizyon isteği kabul etmedi (\(y.durum))") }
         return y
     }
@@ -39,12 +43,12 @@ final class SifreliAdaptor: Adaptor {
     override func koduGir(_ kod: String) async throws -> Kimlik {
         _ = try await istek("GET", adres(0) + "&type=1")
         let m = SifreliKripto.sunucuMerhaba(Self.kullanici, pin: kod)
-        let a1 = authData(try await istek("POST", adres(1), ["GeneratorServerHello": m.hex]))
+        let a1 = authData(try await istek("POST", adres(1), [("GeneratorServerHello", m.hex)]))
         let merhaba = metin(a1["GeneratorClientHello"])
         // Yanlış ya da süresi dolmuş PIN'de TV kısa bir hata kodu döner (019A…)
         if merhaba.count < 328 { throw KumandaHatasi("PIN yanlış ya da süresi doldu") }
         let o = try SifreliKripto.istemciMerhabaCoz(Self.kullanici, anahtar: m.anahtar, hex: merhaba)
-        let a2 = authData(try await istek("POST", adres(2), ["request_id": metin(a1["request_id"]), "ServerAckMsg": SifreliKripto.sunucuOnay(o.skPrime)]))
+        let a2 = authData(try await istek("POST", adres(2), [("request_id", metin(a1["request_id"])), ("ServerAckMsg", SifreliKripto.sunucuOnay(o.skPrime))]))
         guard SifreliKripto.istemciOnayDogrula(metin(a2["ClientAckMsg"]), o.skPrime) else { throw KumandaHatasi("Televizyonun onayı doğrulanamadı") }
         _ = try? await ag.http("DELETE", "http://\(ip):8080/ws/apps/CloudPINPage/run", sure: 3)
         return ["anahtar": o.anahtar.hex, "oturum": metin(a2["session_id"])]
@@ -90,13 +94,14 @@ final class SifreliAdaptor: Adaptor {
     override func tus(_ kod: String) throws {
         guard let k = ws else { throw bagliDegil }
         let json = #"{"method":"POST","body":{"plugin":"RemoteControl","param1":"uuid:\#(Self.uyg)","param2":"Click","param3":"\#(kod)","param4":false,"api":"SendRemoteKey","version":"1.000"}}"#
-        let cerceve = jsonYaz(["name": "callCommon", "args": [["Session_Id": oturum, "body": SifreliKripto.komutSifrele(anahtar, json)] as Json]] as Json)
+        let cerceve = #"{"name":"callCommon","args":[{"Session_Id":\#(oturum),"body":"\#(SifreliKripto.komutSifrele(anahtar, json))"}]}"#
         guard k.gonder("5::\(Self.alan):\(cerceve)") else { throw bagliDegil }
         if kod == "KEY_POWEROFF" { return } // kapanırken cevap vermeyebilir
         tusNo += 1
         let no = tusNo
         bekleyen.append(no)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard let self, self.ws != nil, let i = self.bekleyen.firstIndex(of: no) else { return }
             self.bekleyen.remove(at: i); self.izleyici.cevapsizKaldi(); self.denetle()
         }

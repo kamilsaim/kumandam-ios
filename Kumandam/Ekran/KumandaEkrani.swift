@@ -168,7 +168,7 @@ private struct Dokunmatik: View {
                 .multilineTextAlignment(.center).foregroundStyle(Renk.soluk).frame(maxWidth: .infinity).frame(height: 201)
                 .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Renk.kenar))
-                .overlay(DokunAlani(fare: fare, bas: bas, oynat: m.fareOynat, tikla: { m.fareTikla(); Titret.ver() }))
+                .overlay(DokunAlani(fare: fare, bas: bas, oynat: { m.fareOynat($0, $1) }, tikla: { m.fareTikla(); Titret.ver() }))
         }
     }
 }
@@ -187,18 +187,21 @@ private struct DokunAlani: UIViewRepresentable {
         private var ilk = CGPoint.zero
         private var hareket = false
         private var uzun = false
-        private var saat: Timer?
+        private var saat: Task<Void, Never>?
 
         init() { super.init(frame: .zero); isAccessibilityElement = true; accessibilityTraits = .allowsDirectInteraction }
         required init?(coder: NSCoder) { fatalError() }
 
         override func beginTracking(_ t: UITouch, with e: UIEvent?) -> Bool {
             ilk = t.location(in: self); hareket = false; uzun = false
-            saat?.invalidate()
-            if a?.fare == false { saat = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
-                guard let self, !self.hareket else { return }
-                self.uzun = true; self.a?.bas(.geri)
-            } }
+            saat?.cancel()
+            if a?.fare == false {
+                saat = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    guard !Task.isCancelled, let self, !self.hareket else { return }
+                    self.uzun = true; self.a?.bas(.geri)
+                }
+            }
             return true
         }
         override func continueTracking(_ t: UITouch, with e: UIEvent?) -> Bool {
@@ -212,9 +215,9 @@ private struct DokunAlani: UIViewRepresentable {
             return true
         }
         override func endTracking(_ t: UITouch?, with e: UIEvent?) {
-            saat?.invalidate()
+            saat?.cancel()
             if !hareket, !uzun { if a?.fare == true { a?.tikla() } else { a?.bas(.ok) } }
         }
-        override func cancelTracking(with e: UIEvent?) { saat?.invalidate() }
+        override func cancelTracking(with e: UIEvent?) { saat?.cancel() }
     }
 }

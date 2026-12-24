@@ -25,12 +25,14 @@ struct IstemciSertifikasi {
         let isim = sira(der(0x31, sira(der(0x06, [0x55, 4, 3]), der(0x0c, ad.bayt)))) // CN
         let rsa: Bayt = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1]
         let alg = sira(der(0x06, rsa + [11]), [5, 0]) // sha256WithRSAEncryption
+        let seri: Bayt = [UInt8.random(in: 1...127)] + (0..<7).map { _ in UInt8.random(in: 0...255) }
+        let anahtar = sira(sira(der(0x06, rsa + [1]), [5, 0]), der(0x03, [0] + Bayt(acikVeri)))
+        let ca = sira(der(0x06, [0x55, 29, 19]), der(0x04, sira([1, 1, 0xff])))
         let tbs = sira(
             der(0xa0, der(0x02, [2])),
-            der(0x02, [UInt8.random(in: 1...127)] + (0..<7).map { _ in UInt8.random(in: 0...255) }),
+            der(0x02, seri),
             alg, isim, sira(zaman(-1), zaman(20 * 365)), isim,
-            sira(sira(der(0x06, rsa + [1]), [5, 0]), der(0x03, [0] + Bayt(acikVeri))),
-            der(0xa3, sira(sira(der(0x06, [0x55, 29, 19]), der(0x04, sira([1, 1, 0xff]))))) // CA:TRUE
+            anahtar, der(0xa3, sira(ca)) // CA:TRUE
         )
         guard let imza = SecKeyCreateSignature(ozel, .rsaSignatureMessagePKCS1v15SHA256, Data(tbs) as CFData, nil) as Data? else { throw hata }
         return IstemciSertifikasi(pkcs1: ozelVeri, der: Data(sira(tbs, alg, der(0x03, [0] + Bayt(imza)))))

@@ -21,7 +21,7 @@ private func rakamlar(_ onek: String) -> [Tus: String] {
     Dictionary(uniqueKeysWithValues: Tus.rakamlar.enumerated().map { ($1, onek + String($0)) })
 }
 
-private let samsung: [Tus: String] = [
+private let samsung: [Tus: String] = ([
     .guc: "KEY_POWEROFF", .kaynak: "KEY_SOURCE", .ev: "KEY_CONTENTS", .menu: "KEY_MENU",
     .geri: "KEY_RETURN", .cik: "KEY_EXIT", .bilgi: "KEY_INFO", .rehber: "KEY_GUIDE", .araclar: "KEY_TOOLS",
     .yukari: "KEY_UP", .asagi: "KEY_DOWN", .sol: "KEY_LEFT", .sag: "KEY_RIGHT", .ok: "KEY_ENTER",
@@ -29,7 +29,7 @@ private let samsung: [Tus: String] = [
     .kanalIleri: "KEY_CHUP", .kanalGeri: "KEY_CHDOWN", .kanalListesi: "KEY_CH_LIST", .oncekiKanal: "KEY_PRECH",
     .geriSar: "KEY_REWIND", .oynat: "KEY_PLAY", .duraklat: "KEY_PAUSE", .durdur: "KEY_STOP", .ileriSar: "KEY_FF",
     .kirmizi: "KEY_RED", .yesil: "KEY_GREEN", .sari: "KEY_YELLOW", .mavi: "KEY_CYAN",
-].merging(rakamlar("KEY_")) { a, _ in a }
+] as [Tus: String]).merging(rakamlar("KEY_")) { a, _ in a }
 
 /// android.view.KeyEvent kodları
 private let androidtv: [Tus: String] = [
@@ -41,7 +41,7 @@ private let androidtv: [Tus: String] = [
     .r0: "7", .r1: "8", .r2: "9", .r3: "10", .r4: "11", .r5: "12", .r6: "13", .r7: "14", .r8: "15", .r9: "16",
 ]
 
-private let lg: [Tus: String] = [
+private let lg: [Tus: String] = ([
     .guc: "ssap://system/turnOff", .kaynak: "uygulama:com.webos.app.inputpicker", .ev: "HOME", .menu: "MENU",
     .geri: "BACK", .cik: "EXIT", .bilgi: "INFO", .rehber: "GUIDE", .araclar: "MENU",
     .yukari: "UP", .asagi: "DOWN", .sol: "LEFT", .sag: "RIGHT", .ok: "ENTER",
@@ -49,16 +49,16 @@ private let lg: [Tus: String] = [
     .kanalIleri: "CHANNELUP", .kanalGeri: "CHANNELDOWN", .kanalListesi: "LIST", .oncekiKanal: "BACK",
     .geriSar: "REWIND", .oynat: "PLAY", .duraklat: "PAUSE", .durdur: "STOP", .ileriSar: "FASTFORWARD",
     .kirmizi: "RED", .yesil: "GREEN", .sari: "YELLOW", .mavi: "BLUE",
-].merging(rakamlar("")) { a, _ in a }
+] as [Tus: String]).merging(rakamlar("")) { a, _ in a }
 
-private let roku: [Tus: String] = [
+private let roku: [Tus: String] = ([
     .guc: "PowerOff", .kaynak: "InputTuner", .ev: "Home", .menu: "Info", .geri: "Back", .cik: "Home",
     .bilgi: "Info", .rehber: "Info", .araclar: "Info",
     .yukari: "Up", .asagi: "Down", .sol: "Left", .sag: "Right", .ok: "Select",
     .sesArtir: "VolumeUp", .sesAzalt: "VolumeDown", .sessiz: "VolumeMute",
     .kanalIleri: "ChannelUp", .kanalGeri: "ChannelDown", .kanalListesi: "Info", .oncekiKanal: "InstantReplay",
     .geriSar: "Rev", .oynat: "Play", .duraklat: "Play", .durdur: "Back", .ileriSar: "Fwd",
-].merging(rakamlar("Lit_")) { a, _ in a }
+] as [Tus: String]).merging(rakamlar("Lit_")) { a, _ in a }
 
 private let tablolar: [Nesil: [Tus: String]] = [
     .eski: samsung, .sifreli: samsung,
