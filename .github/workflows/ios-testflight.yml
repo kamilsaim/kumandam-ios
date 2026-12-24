@@ -1,4 +1,4 @@
-# Kumandam iOS (yerel SwiftUI) — bulut Mac'te dene, derle, imzala, TestFlight'a yükle.
+# Kumandam iOS (yerel SwiftUI) — bulut Mac'te derle, imzala, TestFlight'a yükle; ardından simülatörde dene.
 # YALNIZ ELLE:  gh workflow run ios-testflight.yml -R kamilsaim/kumandam-ios -f surum=2.0
 #   Yalnız deneme (yükleme yok): -f yukle=false   Ekran görüntüleri çalışmanın "ekran" dosyasında.
 # Gizli ayarlar: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64, DIST_CERT_P12_BASE64, DIST_CERT_PASSWORD
@@ -43,44 +43,6 @@ jobs:
         env:
           SURUM: ${{ inputs.surum }}
 
-      - name: Sahte TV'nin şifreleme kodu (eski web sürümü)
-        uses: actions/checkout@v4
-        with:
-          repository: kamilsaim/kumandam
-          path: eski-web
-
-      - name: Simülatörde dene (birim testler + sahte TV'ler)
-        run: |
-          export BAG=0.0.0.0 TV_ADRES=$(ipconfig getifaddr en0)
-          for t in hj atv lg roku; do node deneme/sahte-tv.mjs $t > /tmp/tv-$t.log 2>&1 & done
-          sleep 1; node deneme/sahte-tv.mjs tizen > /tmp/tv-tizen.log 2>&1 &
-          sleep 2
-          # Uygulama sahte TV'ye makinenin ağ adresinden ulaşır; güvenlik duvarı node'u kesiyorsa bu geçici makinede izin ver
-          FW=/usr/libexec/ApplicationFirewall/socketfilterfw
-          ulas() { curl -s -m 5 -o /dev/null -w "yoklama %{http_code} %{time_total} sn\n" "http://$TV_ADRES:8001/durum"; }
-          echo "TV_ADRES=$TV_ADRES"; $FW --getglobalstate || true
-          if ! ulas; then
-            N=$(node -p 'process.execPath'); sudo $FW --add "$N"; sudo $FW --unblockapp "$N"; ulas
-          fi
-          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in r for d in l if d['name'].startswith('iPhone')][-1])")
-          set -o pipefail
-          SONUC=0
-          TEST_RUNNER_SAHTE_TV_SART=1 xcodebuild test -project Kumandam.xcodeproj -scheme Kumandam -destination "id=$SIM" -derivedDataPath build/dd COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual > /tmp/test.log 2>&1 || SONUC=$?
-          grep -E "error:|SAHTE-TV|warning: .*Kumandam|Test Case .*(passed|failed|skipped)|\*\* TEST" /tmp/test.log | sort -u | head -80
-          for t in hj atv lg roku tizen; do echo "== $t"; tail -8 /tmp/tv-$t.log | cut -c1-200; done
-          exit $SONUC
-
-      - name: Ekran görüntülerini sakla
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ekran
-          path: |
-            /tmp/kumandam-ekran
-            /tmp/test.log
-          if-no-files-found: ignore
-          retention-days: 7
-
       - uses: ruby/setup-ruby@v1
         if: inputs.yukle
         with:
@@ -114,3 +76,43 @@ jobs:
       - name: Sertifikayı sil
         if: always()
         run: rm -f dagitim.p12
+
+      - name: Sahte TV'nin şifreleme kodu (eski web sürümü)
+        if: always()
+        uses: actions/checkout@v4
+        with:
+          repository: kamilsaim/kumandam
+          path: eski-web
+
+      - name: Simülatörde dene (birim testler + sahte TV'ler)
+        if: always()
+        run: |
+          export BAG=0.0.0.0 TV_ADRES=$(ipconfig getifaddr en0)
+          for t in hj atv lg roku; do node deneme/sahte-tv.mjs $t > /tmp/tv-$t.log 2>&1 & done
+          sleep 1; node deneme/sahte-tv.mjs tizen > /tmp/tv-tizen.log 2>&1 &
+          sleep 2
+          # Uygulama sahte TV'ye makinenin ağ adresinden ulaşır; güvenlik duvarı node'u kesiyorsa bu geçici makinede izin ver
+          FW=/usr/libexec/ApplicationFirewall/socketfilterfw
+          ulas() { curl -s -m 5 -o /dev/null -w "yoklama %{http_code} %{time_total} sn\n" "http://$TV_ADRES:8001/durum"; }
+          echo "TV_ADRES=$TV_ADRES"; $FW --getglobalstate || true
+          if ! ulas; then
+            N=$(node -p 'process.execPath'); sudo $FW --add "$N"; sudo $FW --unblockapp "$N"; ulas
+          fi
+          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r,l in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in r for d in l if d['name'].startswith('iPhone')][-1])")
+          set -o pipefail
+          SONUC=0
+          TEST_RUNNER_SAHTE_TV_SART=1 xcodebuild test -project Kumandam.xcodeproj -scheme Kumandam -destination "id=$SIM" -derivedDataPath build/dd COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual > /tmp/test.log 2>&1 || SONUC=$?
+          grep -E "error:|SAHTE-TV|warning: .*Kumandam|Test Case .*(passed|failed|skipped)|\*\* TEST" /tmp/test.log | sort -u | head -80
+          for t in hj atv lg roku tizen; do echo "== $t"; tail -8 /tmp/tv-$t.log | cut -c1-200; done
+          exit $SONUC
+
+      - name: Ekran görüntülerini sakla
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ekran
+          path: |
+            /tmp/kumandam-ekran
+            /tmp/test.log
+          if-no-files-found: ignore
+          retention-days: 7
